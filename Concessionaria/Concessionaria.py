@@ -1,152 +1,115 @@
-
-import json
-import os
-import random
 import tkinter as tk
-from tkinter import filedialog, messagebox
+from tkinter import filedialog
+import random
+import json
+import threading
+# utile per ottenere il percorso del file JSON e salvare i nuovi file nella stessa cartella
+import os
 
 
-def genera_report(percorso_file):
-    try:
-        with open(percorso_file, "r", encoding="utf-8") as file:
-            dati = json.load(file)
-
-        automobili = dati["automobili"]
-        risultati = {}
-        auto_usate = []
-
-        for auto in automobili:
-            if (auto["condizione"] == "Nuovo"
-                    and auto["categoria"] == "Luxury"
-                    and auto["prezzo"] > 40000):
-
-                chiave = (auto["marca"], auto["modello"])
-
-                quantita = auto["quantita_disponibile"]
-                valore = auto["prezzo"] * quantita
-
-                if chiave in risultati:
-                    risultati[chiave]["quantita_disponibile"] += quantita
-                    risultati[chiave]["valore_totale"] += valore
-
-                else:
-                    risultati[chiave] = {
-                        "marca": auto["marca"],
-                        "modello": auto["modello"],
-                        "categoria": auto["categoria"],
-                        "quantita_disponibile": quantita,
-                        "valore_totale": valore
-                    }
-
-            if auto["condizione"] == "Usato":
-                auto_usate.append(auto)
-
-        report_luxury = list(risultati.values())
-
-        cartella = os.path.dirname(os.path.abspath(percorso_file))
-
-        percorso_luxury = os.path.join(
-            cartella, "report_luxury_nuove.json"
-        )
-
-        percorso_usate = os.path.join(
-            cartella, "report_auto_usate.json"
-        )
-
-        with open(percorso_luxury, "w", encoding="utf-8") as file:
-            json.dump(report_luxury, file, indent=4, ensure_ascii=False)
-
-        with open(percorso_usate, "w", encoding="utf-8") as file:
-            json.dump(auto_usate, file, indent=4, ensure_ascii=False)
-
-        return len(report_luxury), len(auto_usate)
-
-    except Exception as errore:
-        messagebox.showerror("Errore", str(errore))
-        return None
+# Aggiorna il numero di automobili impegnate in un test drive
+def aggiorna():
+    automobili = random.randint(0, 20)
+    etichetta.config(text=f"Automobili impegnate in un test drive: {automobili}")
+    finestra.after(1000, aggiorna)
 
 
-def seleziona_file():
+# Elabora il file JSON
+def elabora(percorso):
+
+    with open(percorso, "r", encoding="utf-8") as file:
+        dati = json.load(file)
+
+    # Dizionario per raggruppare le automobili nuove Luxury per marca e modello
+    risultati = {}
+    # Lista che conterrà tutte le automobili usate
+    usate = []
+
+    for auto in dati["automobili"]:
+        marca = auto["marca"]
+        modello = auto["modello"]
+
+        # Seleziona le automobili nuove, di categoria Luxury e con prezzo superiore a 40.000 euro
+        if (auto["condizione"] == "Nuovo"
+                and auto["categoria"] == "Luxury"
+                and auto["prezzo"] > 40000):
+
+            chiave = (marca, modello)
+
+            # Se il modello è già presente, aggiorna quantità e valore totale
+            if chiave in risultati:
+                risultati[chiave]["quantita_disponibile"] += auto["quantita_disponibile"]
+                risultati[chiave]["valore_totale"] += (
+                    auto["prezzo"] * auto["quantita_disponibile"]
+                )
+            else:
+                # Altrimenti crea una nuova voce nel report
+                risultati[chiave] = {
+                    "marca": marca,
+                    "modello": modello,
+                    "categoria": auto["categoria"],
+                    "quantita_disponibile": auto["quantita_disponibile"],
+                    "valore_totale": auto["prezzo"] * auto["quantita_disponibile"]
+                }
+
+        # Inserisce nella lista tutte le automobili usate, senza filtri
+        if auto["condizione"] == "Usato":
+            usate.append(auto)
+
+    # Converte il dizionario in una lista, utile per il formato JSON
+    report_luxury = list(risultati.values())
+
+    # Salva il report delle automobili nuove Luxury
+    percorso_output = os.path.join(
+        os.path.dirname(percorso), "report_luxury_nuove.json"
+    )
+
+    with open(percorso_output, "w", encoding="utf-8") as file:
+        json.dump({"report_luxury_nuove": report_luxury}, file, ensure_ascii=False, indent=2)
+
+    # Salva il report di tutte le automobili usate
+    percorso_output_usate = os.path.join(
+        os.path.dirname(percorso), "report_auto_usate.json"
+    )
+
+    with open(percorso_output_usate, "w", encoding="utf-8") as file:
+        json.dump({"report_auto_usate": usate}, file, ensure_ascii=False, indent=2)
+
+    finestra.after(0, lambda: stato.config(
+        text="Elaborazione completata! Creati entrambi i report."
+    ))
+    finestra.after(5000, lambda: stato.config(text="In attesa di un file..."))
+
+
+# Avvia il thread secondario
+def carica_file():
     percorso = filedialog.askopenfilename(
-        title="Seleziona il file JSON",
         filetypes=[("File JSON", "*.json")]
     )
 
     if percorso:
-        risultato = genera_report(percorso)
+        stato.config(text="Elaborazione in corso...")
 
-        if risultato is not None:
-            numero_luxury, numero_usate = risultato
-
-            messagebox.showinfo(
-                "Operazione completata",
-                f"Report generati correttamente!\n\n"
-                f"Gruppi Luxury nuove: {numero_luxury}\n"
-                f"Automobili usate: {numero_usate}\n\n"
-                f"File salvati nella cartella del JSON originale."
-            )
+        thread = threading.Thread(target=elabora, args=(percorso,))
+        thread.start()
 
 
-def aggiorna_test_drive():
-    numero = random.randint(0, 10)
-
-    etichetta_test_drive.config(
-        text=f"Automobili impegnate in un test drive: {numero}"
-    )
-
-    finestra.after(3000, aggiorna_test_drive)
-
-
+# INTERFACCIA GRAFICA
 finestra = tk.Tk()
-
 finestra.title("Gestione Concessionaria")
-finestra.geometry("550x350")
-finestra.resizable(False, False)
-finestra.configure(bg="#e8e8e8")
+finestra.geometry("450x250")
 
-titolo = tk.Label(
-    finestra,
-    text="GESTIONE CONCESSIONARIA",
-    font=("Arial", 18, "bold"),
-    bg="#e8e8e8",
-    fg="#1c3d5a"
-)
+# In etichetta mostriamo il numero casuale di automobili in test drive
+etichetta = tk.Label(finestra, text="", font=("Arial", 16))
+etichetta.pack(pady=20)
 
-titolo.pack(pady=25)
+bottone = tk.Button(finestra, text="Carica file JSON",
+                    command=carica_file)
+bottone.pack(pady=10)
 
-descrizione = tk.Label(
-    finestra,
-    text="Generazione automatica dei report delle automobili",
-    font=("Arial", 11),
-    bg="#e8e8e8"
-)
+stato = tk.Label(finestra, text="In attesa di un file...")
+stato.pack(pady=10)
 
-descrizione.pack(pady=10)
-
-pulsante = tk.Button(
-    finestra,
-    text="CARICA FILE JSON",
-    font=("Arial", 12, "bold"),
-    bg="#2874a6",
-    fg="white",
-    width=25,
-    height=2,
-    command=seleziona_file
-)
-
-pulsante.pack(pady=25)
-
-etichetta_test_drive = tk.Label(
-    finestra,
-    text="Automobili impegnate in un test drive: 0",
-    font=("Arial", 11, "bold"),
-    bg="#e8e8e8",
-    fg="#218838"
-)
-
-etichetta_test_drive.pack(pady=20)
-
-aggiorna_test_drive()
+aggiorna()
 
 finestra.mainloop()
-
